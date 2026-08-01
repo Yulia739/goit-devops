@@ -65,39 +65,68 @@ install_docker_compose() {
     log "Docker Compose installed."
 }
 
+# Resolved by install_python() to whichever interpreter satisfies
+# PYTHON_MIN_VERSION, so the rest of the script never hardcodes "python3"
+# (which apt may resolve to an older default, e.g. 3.8 on Ubuntu 20.04).
+PYTHON_BIN=""
+
 install_python() {
     if command -v python3 &>/dev/null; then
         current_version="$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
         if version_ge "$current_version" "$PYTHON_MIN_VERSION"; then
             log "Python $current_version is already installed (>= $PYTHON_MIN_VERSION)."
+            PYTHON_BIN="python3"
             return
         fi
         log "Python $current_version found, but $PYTHON_MIN_VERSION or newer is required."
+    else
+        log "Python 3 not found."
     fi
 
-    log "Installing Python 3..."
+    # Installing the generic "python3" package is not enough: on some
+    # distros (e.g. Ubuntu 20.04) it resolves to Python 3.8, which is below
+    # PYTHON_MIN_VERSION. Install the specific 3.9 package instead.
+    local target="python${PYTHON_MIN_VERSION}"
+    log "Installing $target explicitly to guarantee >= $PYTHON_MIN_VERSION..."
     require_apt_update
-    sudo apt-get install -y python3 python3-pip python3-venv
 
-    log "Python installed: $(python3 --version)"
+    if ! apt-cache show "$target" &>/dev/null; then
+        log "$target is not available in the configured repositories."
+        log "Adding the deadsnakes PPA to get a supported Python build..."
+        sudo apt-get install -y software-properties-common
+        sudo add-apt-repository -y ppa:deadsnakes/ppa
+        sudo apt-get update -y
+    fi
+
+    sudo apt-get install -y "$target" "${target}-venv" "${target}-distutils"
+    PYTHON_BIN="$target"
+
+    installed_version="$("$PYTHON_BIN" -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
+    if ! version_ge "$installed_version" "$PYTHON_MIN_VERSION"; then
+        echo "ERROR: installed $PYTHON_BIN reports version $installed_version, expected >= $PYTHON_MIN_VERSION" >&2
+        exit 1
+    fi
+
+    log "Python installed: $("$PYTHON_BIN" --version)"
 }
 
 install_django() {
-    if ! command -v pip3 &>/dev/null; then
-        log "Installing pip..."
+    if ! "$PYTHON_BIN" -m pip --version &>/dev/null; then
+        log "Installing pip for $PYTHON_BIN..."
         require_apt_update
         sudo apt-get install -y python3-pip
+        "$PYTHON_BIN" -m ensurepip --upgrade
     fi
 
-    if python3 -c "import django" &>/dev/null; then
-        log "Django is already installed: $(python3 -c 'import django; print(django.get_version())')"
+    if "$PYTHON_BIN" -c "import django" &>/dev/null; then
+        log "Django is already installed: $("$PYTHON_BIN" -c 'import django; print(django.get_version())')"
         return
     fi
 
     log "Installing Django..."
-    pip3 install --user django
+    "$PYTHON_BIN" -m pip install --user django
 
-    log "Django installed: $(python3 -c 'import django; print(django.get_version())')"
+    log "Django installed: $("$PYTHON_BIN" -c 'import django; print(django.get_version())')"
 }
 
 main() {
