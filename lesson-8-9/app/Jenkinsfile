@@ -38,11 +38,30 @@ pipeline {
     stages {
         stage('Checkout') {
             steps {
-                checkout scm
+                // Виконується в container('git'), а не в дефолтному jnlp —
+                // гарантує наявність бінарника git (jnlp-образ його не містить).
+                container('git') {
+                    checkout scm
+                    script {
+                        env.LAST_COMMIT_MSG = sh(script: 'git log -1 --pretty=%B', returnStdout: true).trim()
+                        // Захист від нескінченного циклу: коміт з update тегу
+                        // (stage "Update Helm chart tag & push to Git") має
+                        // [skip ci] в повідомленні — тут це реально перевіряється
+                        // й build/push стадії свідомо пропускаються, а не просто
+                        // сподіваємось, що SCM-тригер це врахує сам.
+                        env.SKIP_CI = env.LAST_COMMIT_MSG.contains('[skip ci]') ? 'true' : 'false'
+                        if (env.SKIP_CI == 'true') {
+                            echo "Останній коміт містить [skip ci] — build/push пропущено."
+                        }
+                    }
+                }
             }
         }
 
         stage('Build & Push image (Kaniko -> ECR)') {
+            when {
+                expression { env.SKIP_CI != 'true' }
+            }
             steps {
                 container('kaniko') {
                     sh '''
@@ -59,6 +78,9 @@ pipeline {
         }
 
         stage('Update Helm chart tag & push to Git') {
+            when {
+                expression { env.SKIP_CI != 'true' }
+            }
             steps {
                 container('git') {
                     withCredentials([usernamePassword(

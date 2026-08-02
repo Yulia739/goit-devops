@@ -42,3 +42,8 @@ variable "node_max_size" {
   type        = number
   default     = 4
 }
+
+variable "aws_region" {
+  description = "AWS region of the cluster (used by the aws eks get-token exec plugin for the kubernetes provider)"
+  type        = string
+}

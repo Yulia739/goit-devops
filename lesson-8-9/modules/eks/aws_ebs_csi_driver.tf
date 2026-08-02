@@ -46,9 +46,27 @@ resource "aws_eks_addon" "ebs_csi_driver" {
   depends_on = [aws_eks_node_group.this]
 }
 
-# Модуль eks навмисно не конфігурує kubernetes-провайдер (це вимагало б
-# провайдера, залежного від ресурсу, створеного в цьому ж модулі). Тому
-# StorageClass "gp3" як default не створюється тут — helm-релізи Jenkins/
-# Argo CD (modules/jenkins, modules/argo_cd) використовують дефолтний
-# in-tree "gp2" StorageClass, який EKS створює автоматично. За потреби
-# gp3-StorageClass можна створити окремо через kubectl apply.
+# Новіші версії EKS (CSI migration завершена, in-tree provisioner
+# видалено) НЕ гарантують дефолтний StorageClass "gp2" з коробки — Jenkins
+# (persistence.enabled: true) і Argo CD без явного default StorageClass
+# можуть "зависнути" з Pending PVC. Тому StorageClass створюється явно й
+# позначається default.
+resource "kubernetes_storage_class" "gp3" {
+  metadata {
+    name = "gp3"
+    annotations = {
+      "storageclass.kubernetes.io/is-default-class" = "true"
+    }
+  }
+
+  storage_provisioner    = "ebs.csi.aws.com"
+  reclaim_policy         = "Delete"
+  volume_binding_mode    = "WaitForFirstConsumer"
+  allow_volume_expansion = true
+
+  parameters = {
+    type = "gp3"
+  }
+
+  depends_on = [aws_eks_addon.ebs_csi_driver]
+}

@@ -133,7 +133,9 @@ terraform apply
 ```
 
 Це створює: S3/DynamoDB для стейту, ECR-репозиторій `django-app`,
-EKS-кластер із OIDC-провайдером (IRSA) та EBS CSI driver addon, Jenkins
+EKS-кластер із OIDC-провайдером (IRSA), EBS CSI driver addon разом з
+явним default StorageClass `gp3` (не покладаємось на дефолтний `gp2`,
+якого новіші версії EKS можуть не створювати автоматично), Jenkins
 (namespace `jenkins`) і Argo CD (namespace `argocd`) через `helm_release`.
 
 ## 3. Доступ до кластера
@@ -177,9 +179,14 @@ terraform output -raw jenkins_url_command | bash      # EXTERNAL-IP LoadBalancer
    з `id = gitops-git-credentials` (GitHub username + Personal Access
    Token з правом `repo`, потрібен для push у `main`).
 2. Створити Pipeline job (або Multibranch Pipeline), що вказує на
-   `app/Jenkinsfile` у цьому репозиторії, гілка `main`. Бажано обмежити
-   тригер змінами лише в `app/**`, щоб коміти `image.tag`
-   (`[skip ci]`) не запускали pipeline по колу.
+   `app/Jenkinsfile` у цьому репозиторії, гілка `main`. Захист від
+   нескінченного циклу (build → коміт `image.tag` → тригер → build...)
+   реалізовано в самому `app/Jenkinsfile` (stage `Checkout` читає
+   `git log -1 --pretty=%B`, і якщо повідомлення коміту містить
+   `[skip ci]` — стадії Build/Push і Update повністю пропускаються через
+   `when { expression { env.SKIP_CI != 'true' } } `). Додатково можна
+   (не обов'язково) обмежити SCM webhook/poll лише шляхом `app/**`, щоб
+   такі pipeline-запуски взагалі не стартували.
 
 ## 6. Доступ до Argo CD
 
