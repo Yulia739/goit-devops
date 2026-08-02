@@ -1,0 +1,122 @@
+// CI/CD pipeline для Django-застосунку:
+//  1. Збирає Docker-образ з Django/Dockerfile через Kaniko (без Docker-in-Docker,
+//     без docker.sock) — pod runs on the "kaniko" Kubernetes agent template
+//     defined in modules/jenkins/values.yaml (JCasC), auth в ECR — через IRSA
+//     service account, без docker config secret і без AWS access key/secret.
+//  2. Пушить образ у ECR з двома тегами: коротким SHA коміту та "latest".
+//  3. Клонує GitOps-репозиторій (той самий репозиторій, path
+//     charts/django-app), оновлює image.tag у values.yaml і пушить зміну
+//     в main — звідти Argo CD (автосинхронізація) підхоплює зміну і
+//     оновлює Deployment у кластері.
+//
+// Потрібні Jenkins credentials (Manage Jenkins → Credentials):
+//   - "gitops-git-credentials"  — username+PAT (або SSH-ключ) з правом push
+//     у гілку var.git_target_revision GitOps-репозиторію.
+// ECR_REPOSITORY_URL підставляється як глобальна env-змінна через JCasC
+// (modules/jenkins/values.yaml), значення береться з `module.ecr.repository_url`.
+
+pipeline {
+    agent {
+        kubernetes {
+            label 'kaniko'
+        }
+    }
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+        buildDiscarder(logRotator(numToKeepStr: '20'))
+    }
+
+    environment {
+        APP_DIR            = 'Django'
+        CHART_VALUES_PATH  = 'charts/django-app/values.yaml'
+        GIT_TARGET_BRANCH  = 'main'
+        IMAGE_TAG          = "${env.GIT_COMMIT ? env.GIT_COMMIT.take(7) : 'manual-' + env.BUILD_NUMBER}"
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                // Виконується в container('git'), а не в дефолтному jnlp —
+                // гарантує наявність бінарника git (jnlp-образ його не містить).
+                container('git') {
+                    checkout scm
+                    script {
+                        env.LAST_COMMIT_MSG = sh(script: 'git log -1 --pretty=%B', returnStdout: true).trim()
+                        // Захист від нескінченного циклу: коміт з update тегу
+                        // (stage "Update Helm chart tag & push to Git") має
+                        // [skip ci] в повідомленні — тут це реально перевіряється
+                        // й build/push стадії свідомо пропускаються, а не просто
+                        // сподіваємось, що SCM-тригер це врахує сам.
+                        env.SKIP_CI = env.LAST_COMMIT_MSG.contains('[skip ci]') ? 'true' : 'false'
+                        if (env.SKIP_CI == 'true') {
+                            echo "Останній коміт містить [skip ci] — build/push пропущено."
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('Build & Push image (Kaniko -> ECR)') {
+            when {
+                expression { env.SKIP_CI != 'true' }
+            }
+            steps {
+                container('kaniko') {
+                    sh '''
+                        set -e
+                        /kaniko/executor \
+                          --context="dir://${WORKSPACE}/${APP_DIR}" \
+                          --dockerfile="${WORKSPACE}/${APP_DIR}/Dockerfile" \
+                          --destination="${ECR_REPOSITORY_URL}:${IMAGE_TAG}" \
+                          --destination="${ECR_REPOSITORY_URL}:latest" \
+                          --cache=true
+                    '''
+                }
+            }
+        }
+
+        stage('Update Helm chart tag & push to Git') {
+            when {
+                expression { env.SKIP_CI != 'true' }
+            }
+            steps {
+                container('git') {
+                    withCredentials([usernamePassword(
+                        credentialsId: 'gitops-git-credentials',
+                        usernameVariable: 'GIT_USER',
+                        passwordVariable: 'GIT_TOKEN'
+                    )]) {
+                        sh '''
+                            set -e
+                            git config user.name "jenkins-ci"
+                            git config user.email "jenkins-ci@example.com"
+
+                            sed -i "s|^\\(\\s*tag:\\s*\\).*|\\1${IMAGE_TAG}|" "${CHART_VALUES_PATH}"
+
+                            git add "${CHART_VALUES_PATH}"
+                            if git diff --cached --quiet; then
+                                echo "No changes to commit (tag already up to date)"
+                            else
+                                git commit -m "ci: bump django-app image tag to ${IMAGE_TAG} [skip ci]"
+
+                                REMOTE_URL=$(git config --get remote.origin.url | sed "s#https://#https://${GIT_USER}:${GIT_TOKEN}@#")
+                                git push "${REMOTE_URL}" HEAD:${GIT_TARGET_BRANCH}
+                            fi
+                        '''
+                    }
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            echo "Image ${ECR_REPOSITORY_URL}:${IMAGE_TAG} pushed to ECR; ${CHART_VALUES_PATH} updated on ${GIT_TARGET_BRANCH}. Argo CD will sync automatically."
+        }
+        failure {
+            echo "Pipeline failed — image was not published to the GitOps repo, Argo CD state is unaffected."
+        }
+    }
+}

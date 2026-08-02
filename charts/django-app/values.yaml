@@ -1,0 +1,66 @@
+# image.tag нижче — єдине поле, яке автоматично перезаписує Jenkins pipeline
+# (Django/Jenkinsfile, stage "Update Helm chart tag & push to Git") після
+# кожного успішного build+push в ECR. Не редагувати вручну на постійній
+# основі — значення контролюється CI; Argo CD (modules/argo_cd) стежить за
+# цим файлом і автоматично синхронізує кластер після кожного коміту в main.
+replicaCount: 2
+
+image:
+  # Заповнюється один раз після terraform apply значенням
+  # `terraform output -raw ecr_repository_url` (див. README, розділ Bootstrap).
+  repository: 678780124631.dkr.ecr.us-west-2.amazonaws.com/django-app
+  tag: latest
+  pullPolicy: IfNotPresent
+
+service:
+  type: LoadBalancer
+  port: 80
+  targetPort: 8000
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+# Лише несекретна конфігурація потрапляє в ConfigMap. POSTGRES_* та
+# DJANGO_SECRET_KEY навмисно НЕ тут - вони живуть у Kubernetes Secret
+# "externalSecretName" (нижче), який створює Terraform (main.tf,
+# kubernetes_secret.django_app) з даними з модуля rds, а не в цьому
+# Git-трекованому GitOps-файлі.
+env:
+  DJANGO_DEBUG: "True"
+
+# Ім'я Secret, створеного Terraform поза цим чартом; має збігатися з
+# "${var.django_app_name}-secrets" у кореневому main.tf.
+externalSecretName: django-app-secrets
+
+# Health-проби (рекомендація ментора: додати стабільності системі).
+# startup/liveness навмисно б'ють у /healthz/ (не чіпає БД) - щоб тимчасова
+# недоступність RDS не змушувала Kubernetes рестартити інакше здорові поди.
+# readiness б'є в "/" (виконує SELECT version()) - под не отримає трафік,
+# поки підключення до БД не підтверджене.
+probes:
+  startup:
+    path: /healthz/
+    initialDelaySeconds: 5
+    periodSeconds: 5
+    failureThreshold: 12
+  liveness:
+    path: /healthz/
+    periodSeconds: 15
+    timeoutSeconds: 3
+    failureThreshold: 3
+  readiness:
+    path: /
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3

@@ -1,0 +1,37 @@
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+*.tfvars
+*.tfvars.json
+!example.tfvars
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+# .terraform.lock.hcl is intentionally NOT ignored - it's committed for
+# reproducible provider versions (HashiCorp recommendation).
+
+# Python / Django
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+db.sqlite3
+staticfiles/
+*.egg-info/
+
+# Environment / secrets
+.env
+.venv/
+venv/
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/

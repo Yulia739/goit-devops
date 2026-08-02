@@ -1,0 +1,39 @@
+# Helm values for prometheus-community/kube-prometheus-stack. Templated
+# (templatefile in monitoring.tf) so the Grafana admin password never appears
+# as a literal in this Git-tracked file.
+
+grafana:
+  adminPassword: "${grafana_admin_password}"
+  # Fixes the Service name to exactly "grafana" so
+  # `kubectl port-forward svc/grafana 3000:80 -n monitoring` works as-is.
+  fullnameOverride: "${grafana_service_name}"
+  service:
+    type: LoadBalancer
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+
+prometheus:
+  prometheusSpec:
+    retention: 10d
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+      limits:
+        cpu: 500m
+        memory: 1Gi
+
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 100m
+        memory: 128Mi
