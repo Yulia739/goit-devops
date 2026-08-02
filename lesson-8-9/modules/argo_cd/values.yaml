@@ -1,0 +1,39 @@
+# Helm values для чарта argo/argo-cd (https://argoproj.github.io/argo-helm).
+# Файл є шаблоном (templatefile у argocd.tf).
+
+global:
+  domain: argocd.local
+
+configs:
+  params:
+    server.insecure: true
+
+  # Якщо admin_password_bcrypt не задано (порожній рядок), Argo CD сам
+  # згенерує початковий пароль адміністратора в secret
+  # "argocd-initial-admin-secret" — саме так рекомендує офіційна документація.
+  %{~ if admin_password_bcrypt != "" ~}
+  secret:
+    argocdServerAdminPassword: "${admin_password_bcrypt}"
+  %{~ endif ~}
+
+server:
+  service:
+    type: LoadBalancer
+
+  # Автосинхронізація й self-heal вмикаються на рівні Application (див.
+  # modules/argo_cd/charts/templates/application.yaml), а не тут — тут лише
+  # налаштування самого сервера/UI.
+  extraArgs:
+    - --insecure
+
+controller:
+  replicas: 1
+
+repoServer:
+  replicas: 1
+
+applicationSet:
+  enabled: true
+
+notifications:
+  enabled: false

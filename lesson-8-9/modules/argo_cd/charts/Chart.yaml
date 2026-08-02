@@ -1,0 +1,6 @@
+apiVersion: v2
+name: argocd-apps
+description: App-of-Apps chart that creates Argo CD Application/Repository resources for the Django app
+type: application
+version: 0.1.0
+appVersion: "1.0.0"

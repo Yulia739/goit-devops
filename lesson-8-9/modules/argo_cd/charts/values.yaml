@@ -1,0 +1,26 @@
+# Список Git-репозиторіїв, які Argo CD реєструє для доступу (декларативно,
+# через Kubernetes Secret з лейблом argocd.argoproj.io/secret-type=repository
+# — офіційний спосіб Argo CD, без ручного `argocd repo add`).
+repositories:
+  - name: goit-devops-gitops
+    url: https://github.com/your-org/goit-devops.git
+    type: git
+
+# Список Argo CD Application, які цей чарт створює. За замовчуванням — один
+# застосунок django-app, що стежить за charts/django-app у тому ж репозиторії
+# й куди Jenkins pipeline пушить оновлений image.tag. Значення repoURL/
+# targetRevision/path/destinationNamespace/name переозначаються Terraform'ом
+# (modules/argo_cd/argocd.tf) через `set applications[0].<field>`.
+applications:
+  - name: django-app
+    project: default
+    namespace: argocd
+    repoURL: https://github.com/your-org/goit-devops.git
+    targetRevision: main
+    path: lesson-8-9/charts/django-app
+    destinationServer: https://kubernetes.default.svc
+    destinationNamespace: django-app
+    createNamespace: true
+    automatedSync: true
+    selfHeal: true
+    prune: true

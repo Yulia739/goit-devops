@@ -1,0 +1,39 @@
+{{- range .Values.applications }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ .name }}
+  namespace: {{ .namespace | default "argocd" }}
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: {{ .project | default "default" }}
+  source:
+    repoURL: {{ .repoURL }}
+    targetRevision: {{ .targetRevision | default "main" }}
+    path: {{ .path }}
+    helm:
+      valueFiles:
+        - values.yaml
+  destination:
+    server: {{ .destinationServer | default "https://kubernetes.default.svc" }}
+    namespace: {{ .destinationNamespace }}
+  {{- if .automatedSync }}
+  syncPolicy:
+    automated:
+      prune: {{ .prune | default true }}
+      selfHeal: {{ .selfHeal | default true }}
+    syncOptions:
+      {{- if .createNamespace }}
+      - CreateNamespace=true
+      {{- end }}
+      - PrunePropagationPolicy=foreground
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+  {{- end }}
+---
+{{- end }}

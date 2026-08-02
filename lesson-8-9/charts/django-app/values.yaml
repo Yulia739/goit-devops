@@ -1,0 +1,44 @@
+# image.tag нижче — єдине поле, яке автоматично перезаписує Jenkins pipeline
+# (app/Jenkinsfile, stage "Update Helm chart tag & push to Git") після
+# кожного успішного build+push в ECR. Не редагувати вручну на постійній
+# основі — значення контролюється CI; Argo CD (modules/argo_cd) стежить за
+# цим файлом і автоматично синхронізує кластер після кожного коміту в main.
+replicaCount: 2
+
+image:
+  # Заповнюється один раз після terraform apply значенням
+  # `terraform output -raw ecr_repository_url` (див. README, розділ Bootstrap).
+  repository: 678780124631.dkr.ecr.us-west-2.amazonaws.com/django-app
+  tag: latest
+  pullPolicy: IfNotPresent
+
+service:
+  type: LoadBalancer
+  port: 80
+  targetPort: 8000
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+# Змінні середовища, перенесені з lesson-4 (docker-compose.yml / .env
+# Django-застосунку), що потраплять у ConfigMap та підключаються до
+# контейнера через envFrom.
+env:
+  POSTGRES_DB: app_db
+  POSTGRES_USER: app_user
+  POSTGRES_PASSWORD: app_password
+  POSTGRES_HOST: db
+  POSTGRES_PORT: "5432"
+  DJANGO_DEBUG: "True"
+  DJANGO_SECRET_KEY: dev-insecure-secret-key-change-me

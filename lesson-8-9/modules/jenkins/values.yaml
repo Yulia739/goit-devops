@@ -1,0 +1,93 @@
+# Helm values для чарта jenkinsci/jenkins (https://charts.jenkins.io).
+# Файл є шаблоном (templatefile у jenkins.tf) — значення в $${...}
+# підставляються Terraform-модулем із variables.tf / outputs модуля eks.
+
+controller:
+  admin:
+    username: "admin"
+    password: "${admin_password}"
+
+  serviceType: LoadBalancer
+
+  # Версії намисно не зафіксовані (крім плагінів, вже включених у базовий
+  # образ jenkins/jenkins чартом за замовчуванням) — Helm chart підтягує
+  # останні сумісні релізи цих плагінів з Update Center під час старту.
+  installPlugins:
+    - kubernetes
+    - workflow-aggregator
+    - git
+    - github
+    - configuration-as-code
+    - credentials-binding
+    - ssh-agent
+
+  resources:
+    requests:
+      cpu: "500m"
+      memory: "512Mi"
+    limits:
+      cpu: "1"
+      memory: "1Gi"
+
+  # JCasC (Jenkins Configuration as Code) описує Kubernetes-хмару з двома
+  # pod-темплейтами:
+  #  - "kaniko" — збірка та push Docker-образу в ECR без Docker-in-Docker
+  #    (Kaniko-контейнер, авторизація в ECR через IRSA service account
+  #    "${service_account_name}", без docker config secret);
+  #  - контейнер "git" в тому ж поді — клонує/пушить у репозиторій з Helm
+  #    chart (оновлення image.tag у values.yaml).
+  JCasC:
+    defaultConfig: true
+    configScripts:
+      global-env: |
+        jenkins:
+          globalNodeProperties:
+            - envVars:
+                env:
+                  - key: "ECR_REPOSITORY_URL"
+                    value: "${ecr_repository_url}"
+      kaniko-agent: |
+        jenkins:
+          clouds:
+            - kubernetes:
+                name: "kubernetes"
+                serverUrl: "https://kubernetes.default"
+                namespace: "jenkins"
+                jenkinsUrl: "http://jenkins.jenkins.svc.cluster.local:8080"
+                jenkinsTunnel: "jenkins-agent.jenkins.svc.cluster.local:50000"
+                containerCapStr: "10"
+                podRetention: "never"
+                templates:
+                  - name: "kaniko"
+                    label: "kaniko"
+                    serviceAccount: "${service_account_name}"
+                    idleMinutes: 5
+                    yamlMergeStrategy: "merge"
+                    containers:
+                      - name: "git"
+                        image: "alpine/git:2.45.2"
+                        command: "cat"
+                        ttyEnabled: true
+                      - name: "kaniko"
+                        image: "gcr.io/kaniko-project/executor:v1.23.2-debug"
+                        command: "/busybox/cat"
+                        ttyEnabled: true
+                      - name: "jnlp"
+                        image: "jenkins/inbound-agent:3283.v92c105e0f819-1"
+
+persistence:
+  enabled: true
+  size: "${persistence_size}"
+
+# Дефолтний вбудований JNLP-агент не потрібен — pipeline завжди піднімає
+# власний pod через label "kaniko", визначений вище в JCasC.
+agent:
+  enabled: false
+
+serviceAccount:
+  create: true
+  name: "jenkins"
+
+rbac:
+  create: true
+  readSecrets: true
