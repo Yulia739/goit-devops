@@ -149,9 +149,30 @@ module "rds" {
 |---|---|
 | `endpoint` | Endpoint для підключення (writer endpoint для Aurora, endpoint для RDS) |
 | `reader_endpoint` | Reader endpoint Aurora (null для звичайної RDS) |
+| `host` | Hostname БД без порту (writer endpoint для Aurora) — підставляється в `POSTGRES_HOST` Django |
+| `db_name` | Назва БД — підставляється в `POSTGRES_DB` |
 | `port` | Порт БД |
 | `db_subnet_group_name` | Назва DB Subnet Group |
 | `security_group_id` | ID security group бази даних |
 | `parameter_group_name` | Назва parameter group |
 | `arn` | ARN створеної БД (кластера або instance) |
 | `identifier` | Ідентифікатор створеної БД |
+
+## Підключення до Django (settings.py + Helm chart)
+
+Виводи модуля використовуються в кореневому `main.tf`, щоб застосунок з lesson-4
+працював із цією БД без ручних змін:
+
+```
+module.rds.host / port / db_name ─► module "argo_cd" (db_host, db_port, db_name, ...)
+        │
+        ├─► Application Argo CD (helm parameters): env.POSTGRES_HOST, env.POSTGRES_PORT,
+        │       env.POSTGRES_DB, env.POSTGRES_USER, env.POSTGRES_SSLMODE=require
+        └─► Kubernetes Secret `django-app-db`: POSTGRES_PASSWORD, DJANGO_SECRET_KEY
+                  ▲ chart django-app: secret.existingSecret = django-app-db
+```
+
+- `app/config/settings.py` читає `POSTGRES_DB/USER/PASSWORD/HOST/PORT/SSLMODE` із середовища,
+  тому окремих змін коду для RDS/Aurora не потрібно (`sslmode=require` обов'язковий для PostgreSQL 15+).
+- Пароль не потрапляє в Git: Terraform кладе його в Secret, чарт підключає його через `secretRef`.
+- Якщо `db_host` порожній, чарт працює з локальною БД зі `values.yaml` (локальний кластер).

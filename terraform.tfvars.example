@@ -1,0 +1,7 @@
+# Скопіюйте в terraform.tfvars (файл у .gitignore) і заповніть.
+rds_password = "change-me-strong-password"
+
+# use_aurora         = true            # Aurora PostgreSQL замість звичайної RDS
+# rds_instance_class = "db.t3.medium"
+# rds_engine_version = "16.4"
+# git_repo_url       = "https://github.com/Yulia739/goit-devops.git"

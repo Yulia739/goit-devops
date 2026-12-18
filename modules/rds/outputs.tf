@@ -3,6 +3,16 @@ output "endpoint" {
   value       = var.use_aurora ? aws_rds_cluster.this[0].endpoint : aws_db_instance.this[0].endpoint
 }
 
+output "host" {
+  description = "Hostname бази даних без порту (для POSTGRES_HOST у Django / Helm chart)"
+  value       = var.use_aurora ? aws_rds_cluster.this[0].endpoint : aws_db_instance.this[0].address
+}
+
+output "db_name" {
+  description = "Назва бази даних (для POSTGRES_DB)"
+  value       = var.db_name
+}
+
 output "reader_endpoint" {
   description = "Reader endpoint Aurora кластера (null для звичайної RDS instance)"
   value       = var.use_aurora ? aws_rds_cluster.this[0].reader_endpoint : null

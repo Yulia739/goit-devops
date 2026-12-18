@@ -1,5 +1,35 @@
 # goit-devops
-Homework
+
+Terraform + Helm проєкт: VPC, ECR, EKS, **RDS/Aurora**, Jenkins, Argo CD та Django-застосунок.
+
+## Структура
+
+```
+.
+├── main.tf / backend.tf / variables.tf / outputs.tf
+├── app/                      # Django (Dockerfile, Jenkinsfile, settings.py)
+├── charts/django-app/        # Helm chart застосунку (deployment, service, configmap, secret, hpa)
+└── modules/
+    ├── s3-backend/  vpc/  ecr/  eks/
+    ├── rds/                  # універсальний модуль: Aurora або RDS (use_aurora)
+    ├── jenkins/
+    └── argo_cd/              # + charts/ (App-of-Apps)
+```
+
+Опис CI/CD (Jenkins -> ECR -> Argo CD) — у [README.lesson-8-9.md](README.lesson-8-9.md),
+опис модуля БД — у [modules/rds/README.md](modules/rds/README.md).
+
+## Запуск
+
+```bash
+cp terraform.tfvars.example terraform.tfvars   # задайте rds_password
+terraform init
+terraform apply -var="git_repo_url=https://github.com/Yulia739/goit-devops.git"
+```
+
+Тип БД перемикається однією змінною: `-var="use_aurora=true"`.
+Endpoint БД (`module.rds.host`) автоматично потрапляє в Django: Argo CD Application
+передає його в чарт `django-app` як `env.POSTGRES_HOST`, а пароль зберігається в Secret.
 
 ## Порядок запуску та видалення інфраструктури
 

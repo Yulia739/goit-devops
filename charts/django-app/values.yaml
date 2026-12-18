@@ -1,0 +1,68 @@
+# image.tag нижче — єдине поле, яке автоматично перезаписує Jenkins pipeline
+# (app/Jenkinsfile, stage "Update Helm chart tag & push to Git") після
+# кожного успішного build+push в ECR. Не редагувати вручну на постійній
+# основі — значення контролюється CI; Argo CD (modules/argo_cd) стежить за
+# цим файлом і автоматично синхронізує кластер після кожного коміту в main.
+replicaCount: 2
+
+image:
+  # Заповнюється один раз після terraform apply значенням
+  # `terraform output -raw ecr_repository_url` (див. README, розділ Bootstrap).
+  repository: 678780124631.dkr.ecr.us-west-2.amazonaws.com/django-app
+  tag: latest
+  pullPolicy: IfNotPresent
+
+service:
+  type: LoadBalancer
+  port: 80
+  targetPort: 8000
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+# Нечутливі змінні середовища -> ConfigMap (envFrom.configMapRef).
+env:
+  POSTGRES_DB: app_db
+  POSTGRES_USER: app_user
+  POSTGRES_HOST: db
+  POSTGRES_PORT: "5432"
+  # disable/prefer/require. Для RDS/Aurora Terraform (modules/argo_cd) ставить "require".
+  POSTGRES_SSLMODE: prefer
+  DJANGO_DEBUG: "True"
+
+# Чутливі змінні -> Secret (envFrom.secretRef, templates/secret.yaml).
+# Значення нижче — лише dev-заглушки. Для реального середовища передавайте їх
+# через `--set secret.data.POSTGRES_PASSWORD=...`, окремий values-файл поза Git
+# або використовуйте existingSecret (тоді чарт не створює власний Secret).
+secret:
+  existingSecret: ""
+  data:
+    POSTGRES_PASSWORD: app_password
+    DJANGO_SECRET_KEY: dev-insecure-secret-key-change-me
+
+# Probes: liveness перезапускає завислий контейнер, readiness прибирає под
+# із Service до готовності (потрібно для коректної роботи HPA та rolling update).
+probes:
+  liveness:
+    path: /healthz/
+    initialDelaySeconds: 20
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+  readiness:
+    path: /healthz/
+    initialDelaySeconds: 10
+    periodSeconds: 5
+    timeoutSeconds: 3
+    failureThreshold: 3
